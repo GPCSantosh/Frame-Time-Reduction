@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+#container {
+    position: relative;
+    width: 700px;
+}
+
+#preview {
+    position: absolute;
+    width: 160px;
+    height: 90px;
+    background-repeat: no-repeat;
+    display: none;
+    border: 2px solid white;
+    pointer-events: none;
+}
+</style>
+</head>
+
+<body>
+
+<h2>YouTube-like Hover Preview</h2>
+
+<!-- FILE INPUT -->
+<input type="file" id="videoFile">
+<button type="button" id="uploadBtn">Upload & Process</button>
+
+<br><br>
+
+<div id="container">
+    <video id="videoPlayer" width="700" controls autoplay muted></video>
+    <div id="preview"></div>
+</div>
+
+<script>
+console.log("🔥 JS WORKING");
+
+const video = document.getElementById("videoPlayer");
+const preview = document.getElementById("preview");
+
+let cues = [];
+let videoId = "";
+
+// BUTTON CLICK
+document.getElementById("uploadBtn").addEventListener("click", uploadVideo);
+
+// -----------------------------
+// UPLOAD VIDEO
+// -----------------------------
+async function uploadVideo() {
+    const fileInput = document.getElementById("videoFile");
+
+    if (!fileInput.files.length) {
+        alert("Select a video first");
+        return;
+    }
+
+    const file = fileInput.files[0];
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+        const res = await fetch("http://localhost:8000/api/preview/generate", {
+            method: "POST",
+            body: formData
+        });
+
+        const data = await res.json();
+
+        videoId = data.video_id;
+
+        console.log("✅ Video ID:", videoId);
+
+        // Show uploaded video immediately
+        video.src = URL.createObjectURL(file);
+        video.load();
+
+        // 🔥 IMPORTANT: WAIT UNTIL BACKEND READY
+        await waitForProcessing(videoId);
+
+        // Load processed video
+        const backendVideo = `http://localhost:8000/outputs/${videoId}/clips/clip_00001.mp4`;
+
+        video.src = backendVideo;
+        video.load();
+        video.play();
+
+        // Load hover preview
+        await loadVTT();
+
+    } catch (err) {
+        console.error(err);
+        alert("Error connecting backend");
+    }
+}
+// -----------------------------
+// LOAD VTT
+// -----------------------------
+async function loadVTT() {
+    const url = `http://localhost:8000/outputs/${videoId}/preview.vtt`;
+
+    console.log("📥 Loading VTT:", url);
+
+    const res = await fetch(url);
+
+    if (!res.ok) {
+        console.log("VTT not ready");
+        return;
+    }
+
+    const text = await res.text();
+
+    parseVTT(text);
+}
+
+// -----------------------------
+// PARSE VTT
+// -----------------------------
+function parseVTT(data) {
+    cues = [];
+
+    const lines = data.split("\n");
+
+    for (let i = 0; i < lines.length; i++) {
+        if (lines[i].includes("-->")) {
+            const [start, end] = lines[i].split(" --> ");
+            const imgLine = lines[i + 1];
+
+            const [url, coords] = imgLine.split("#xywh=");
+            const [x, y, w, h] = coords.split(",").map(Number);
+
+            cues.push({
+                start: toSeconds(start),
+                end: toSeconds(end),
+                url,
+                x, y, w, h
+            });
+        }
+    }
+
+    console.log("🎯 CUES LOADED:", cues.length);
+}
+
+// -----------------------------
+function toSeconds(time) {
+    const parts = time.split(":");
+    return (+parts[0]) * 3600 + (+parts[1]) * 60 + parseFloat(parts[2]);
+}
+
+// -----------------------------
+// HOVER PREVIEW
+// -----------------------------
+video.addEventListener("mousemove", function(e) {
+
+    if (!cues.length) return;
+
+    const rect = video.getBoundingClientRect();
+    const percent = (e.clientX - rect.left) / rect.width;
+
+    const time = percent * video.duration;
+
+    const cue = cues.find(c => time >= c.start && time < c.end);
+
+    if (!cue) return;
+
+    preview.style.display = "block";
+    preview.style.left = (e.clientX - rect.left) + "px";
+    preview.style.top = "-100px";
+
+    preview.style.backgroundImage = `url(${cue.url})`;
+    preview.style.backgroundPosition = `-${cue.x}px -${cue.y}px`;
+    preview.style.width = cue.w + "px";
+    preview.style.height = cue.h + "px";
+});
+
+// -----------------------------
+video.addEventListener("mouseleave", () => {
+    preview.style.display = "none";
+});
+
+video.onloadeddata = () => {
+    console.log("🎬 Video loaded successfully");
+};
+async function waitForProcessing(videoId) {
+    console.log("⏳ Waiting for backend processing...");
+
+    while (true) {
+        const res = await fetch(`http://localhost:8000/api/preview/status/${videoId}`);
+        const data = await res.json();
+
+        console.log("Status:", data);
+
+        if (data.vtt_ready) {
+            console.log("✅ Backend ready!");
+            break;
+        }
+
+        await new Promise(r => setTimeout(r, 1000)); // wait 1 sec
+    }
+}
+</script>
+
+</body>
+</html>

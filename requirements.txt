@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pillow
+open-clip-torch
+torch
+scikit-learn
+python-dotenv
+ffmpeg-python
+opencv-python-headless
+scikit-learn
+numpy
