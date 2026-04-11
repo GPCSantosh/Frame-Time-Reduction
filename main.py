@@ -28,8 +28,4 @@ def health():
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host=os.getenv("HOST", "0.0.0.0"),
-                port=int(os.getenv("PORT", 8000)), reload=True)
-    
-from fastapi.staticfiles import StaticFiles
-
-app.mount("/outputs", StaticFiles(directory="outputs"), name="outputs")
+                port=int(os.getenv("PORT", 8001)), reload=False)

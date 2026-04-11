@@ -20,6 +20,8 @@ class PreviewResponse(BaseModel):
     vtt_url: str                 # URL to fetch the WebVTT index
     sprite_count: int            # number of sprite sheet files generated
     total_frames: int
+    total_clips: int = 0         # number of 1-second video clips
+    total_keyframes: int = 0     # number of keyframes extracted
     message: Optional[str] = None
 
 class Keyframe(BaseModel):

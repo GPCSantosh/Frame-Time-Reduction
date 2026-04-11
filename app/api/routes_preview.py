@@ -17,6 +17,12 @@ async def generate_preview(request: Request,
     Upload a video file → extract frames → build sprite sheets → split video into 1-sec clips → return VTT URL.
     """
     try:
+        # Validate file type
+        allowed_extensions = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
+        suffix = os.path.splitext(file.filename)[-1].lower()
+        if suffix not in allowed_extensions:
+            raise HTTPException(status_code=400, detail="Only video files (.mp4, .avi, .mov, .mkv, .webm) are allowed")
+
         # ✅ Save uploaded file
         data = await file.read()
         suffix = os.path.splitext(file.filename)[-1] or ".mp4"
@@ -42,6 +48,10 @@ async def generate_preview(request: Request,
         # 🔥 NEW: Split into 1-second video clips
         clips_dir = os.path.join(dirs["base"], "clips")
         split_video_into_seconds(video_path, clips_dir)
+        
+        # Count clips
+        clip_files = [f for f in os.listdir(clips_dir) if f.endswith('.mp4')]
+        total_clips = len(clip_files)
 
         # ✅ Build sprites (existing logic)
         sheets = build_sprites(dirs["frames"], dirs["sprites"])
@@ -51,6 +61,10 @@ async def generate_preview(request: Request,
         base_url = str(request.base_url).rstrip("/") + f"/outputs/{video_id}/sprites"
 
         build_vtt(sheets, total_frames, vtt_path, base_url)
+
+        # Count keyframes
+        kf_dir = os.path.join(dirs["base"], "keyframes")
+        keyframe_count = len([f for f in os.listdir(kf_dir) if f.endswith('.jpg')]) if os.path.exists(kf_dir) else 0
 
         # ✅ Cleanup frames (optional)
         # cleanup_frames(video_id)
@@ -64,6 +78,8 @@ async def generate_preview(request: Request,
             vtt_url=vtt_url,
             sprite_count=len(sheets),
             total_frames=total_frames,
+            total_clips=total_clips,
+            total_keyframes=keyframe_count,
         )
 
     except Exception as e:
@@ -74,8 +90,28 @@ async def generate_preview(request: Request,
 def preview_status(video_id: str):
     """Check if preview files exist for a given video_id."""
     vtt = f"outputs/{video_id}/preview.vtt"
+    clips_dir = f"outputs/{video_id}/clips"
+    kf_dir = f"outputs/{video_id}/keyframes"
+    frames_dir = f"outputs/{video_id}/frames"
+    sprites_dir = f"outputs/{video_id}/sprites"
+    
+    # Count files
+    clip_count = len([f for f in os.listdir(clips_dir) if f.endswith('.mp4')]) if os.path.exists(clips_dir) else 0
+    kf_count = len([f for f in os.listdir(kf_dir) if f.endswith('.jpg')]) if os.path.exists(kf_dir) else 0
+    frame_count = len([f for f in os.listdir(frames_dir) if f.endswith('.jpg')]) if os.path.exists(frames_dir) else 0
+    sprite_count = len([f for f in os.listdir(sprites_dir) if f.endswith('.png')]) if os.path.exists(sprites_dir) else 0
+    
+    # Video is ready if we have at least 1 clip (0-indexed)
+    video_ready = clip_count > 0
+    
     return {
         "video_id": video_id,
         "vtt_ready": os.path.exists(vtt),
-        "vtt_path": vtt if os.path.exists(vtt) else None
+        "video_ready": video_ready,
+        "vtt_path": None,  # No longer needed
+        "clip_path": None,  # No longer needed
+        "total_frames": frame_count,
+        "total_clips": clip_count,
+        "total_keyframes": kf_count,
+        "total_sprites": sprite_count,
     }
